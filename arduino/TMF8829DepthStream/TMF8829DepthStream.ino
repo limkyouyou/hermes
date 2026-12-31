@@ -6,6 +6,8 @@
 // Hardware configuration
 // ==================================================
 
+constexpr uint32_t I2C_HZ = 400000;
+
 TMF8829 sensor;
 tmf8829_frame_t frame;
 
@@ -164,7 +166,7 @@ void setup() {
     Serial.begin(115200);
     delay(3000);
 
-    if (!Wire.begin(D4, D5, 100000)) {
+    if (!Wire.begin(D4, D5, I2C_HZ)) {
         haltStream("ERROR: I2C");
     }
 
@@ -204,6 +206,11 @@ void setup() {
         default:
             haltStream("ERROR: start - Unknown failure");
             break;
+    }
+
+    // Verify the configured I2C clock
+    if (Wire.getClock() != I2C_HZ) {
+        haltStream("ERROR: unexpected I2C clock");
     }
 }
 

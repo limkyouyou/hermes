@@ -137,6 +137,14 @@ def main():
     parser.add_argument("--target")
 
     parser.add_argument(
+        "--i2c-hz",
+        type=int,
+        choices=(100000, 400000, 1000000),
+        default=None,
+        help="Configured firmware I2C frequency in Hz",
+    )
+
+    parser.add_argument(
         "--distance-mm",
         type=int,
     )
@@ -213,7 +221,6 @@ def main():
         **vars(args),
 
         "sensor": "TMF8829",
-        "i2c_hz": 100000,
         "baudrate": 115200,
 
         "rotation_k": -1,
