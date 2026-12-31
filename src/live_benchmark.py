@@ -95,8 +95,7 @@ def main():
     name = 'Hermes live benchmark'
     try:
         cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
-        cv2.resizeWindow(name, 8 * v.CELL + 2 * v.SIDE_PADDING,
-                         8 * v.CELL + v.HEADER_HEIGHT + v.FOOTER_HEIGHT)
+        last_shape = None
         cv2.moveWindow(name, 50, 30)
         with open_serial_port(args.port) as port:
             for mode in args.modes:
@@ -104,7 +103,11 @@ def main():
                 # Exercise the renderer and window before collecting timed samples.
                 port.reset_input_buffer()
                 for i, frame in enumerate(FrameReceiver().stream(port)):
-                    cv2.imshow(name, v.render(frame, 0, mode))
+                    image = v.render(frame, 0, mode)
+                    if image.shape != last_shape:
+                        cv2.resizeWindow(name, image.shape[1], image.shape[0])
+                        last_shape = image.shape
+                    cv2.imshow(name, image)
                     if cv2.waitKey(1) & 255 in (27, 81, 113):
                         return
                     if cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) < 1:

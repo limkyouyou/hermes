@@ -12,11 +12,11 @@ from .receiver import FrameReceiver, open_serial_port
 
 ROTATION = -1
 MAX_MM = 3000
-CELL = 48
+CELL_SIZES = {(8, 8): 48, (16, 16): 28}
 
 HEADER_HEIGHT = 110
 FOOTER_HEIGHT = 60
-SIDE_PADDING = 48
+CANVAS_WIDTH = 480
 
 WINDOW_NAME = "Hermes Sensor Monitor"
 
@@ -117,7 +117,9 @@ def draw_cell_values(grid, values, pixels):
     rows, cols = values.shape
 
     font = cv2.FONT_HERSHEY_SIMPLEX
-    scale = 0.45
+    cell = CELL_SIZES[rows, cols]
+    digits = max(len(str(v)) for v in values.flat)
+    scale = min(0.45, (cell - 4) / (20 * digits))
     thickness = 1
 
     for row in range(rows):
@@ -132,8 +134,8 @@ def draw_cell_values(grid, values, pixels):
                 thickness,
             )
 
-            x = col * CELL + (CELL - width) // 2
-            y = row * CELL + (CELL + height) // 2
+            x = col * cell + (cell - width) // 2
+            y = row * cell + (cell + height) // 2
 
             # Select contrasting text colour
             b, g, r = pixels[row, col]
@@ -209,10 +211,13 @@ def render(frame, fps, mode=1):
     else:
         raise ValueError(f"Unknown display mode: {mode}")
 
+    cell = CELL_SIZES[rows, cols]
+    padding = (CANVAS_WIDTH - cols * cell) // 2
+
     # Preserve discrete sensor zones
     grid = cv2.resize(
         pixels,
-        (cols * CELL, rows * CELL),
+        (cols * cell, rows * cell),
         interpolation=cv2.INTER_NEAREST,
     )
 
@@ -225,8 +230,8 @@ def render(frame, fps, mode=1):
         grid,
         HEADER_HEIGHT,
         FOOTER_HEIGHT,
-        SIDE_PADDING,
-        SIDE_PADDING,
+        padding,
+        padding,
         cv2.BORDER_CONSTANT,
         value=(0, 0, 0),
     )
@@ -324,12 +329,7 @@ def main():
         cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO,
     )
 
-    # Set initial window dimensions
-    cv2.resizeWindow(
-        WINDOW_NAME,
-        8 * CELL + 2 * SIDE_PADDING,
-        8 * CELL + HEADER_HEIGHT + FOOTER_HEIGHT,
-    )
+    last_shape = None
 
     cv2.moveWindow(
         WINDOW_NAME,
@@ -362,6 +362,9 @@ def main():
             # Render the current frame
             image = render(frame, fps, mode)
 
+            if image.shape != last_shape:
+                cv2.resizeWindow(WINDOW_NAME, image.shape[1], image.shape[0])
+                last_shape = image.shape
             cv2.imshow(WINDOW_NAME, image)
 
             # Keyboard controls

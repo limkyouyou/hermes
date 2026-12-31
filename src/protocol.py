@@ -20,6 +20,9 @@ ZONE = np.dtype([
     ("valid", "u1"),
 ])
 
+SUPPORTED_SHAPES = ((8, 8), (16, 16))
+
+# Legacy 8x8 sizes retained for callers that import these constants.
 PAYLOAD_SIZE = 8 * 8 * ZONE.itemsize
 PACKET_SIZE = HEADER.size + PAYLOAD_SIZE + CRC.size
 
@@ -41,26 +44,26 @@ class DepthFrame:
 # Binary packet decoder
 # ==================================================
 
-def decode_packet(packet: bytes) -> DepthFrame:
-
-    # Validate total packet size
-    if len(packet) != PACKET_SIZE:
+def packet_size(buffer):
+    """Validate the fixed header before waiting for a variable payload."""
+    if len(buffer) < HEADER.size:
         raise ValueError("Incorrect packet size")
-
-    # Decode header
-    magic, version, rows, cols, flags, seq, timestamp, size = (
-        HEADER.unpack_from(packet)
-    )
-
-    # Validate protocol configuration
-    if (magic, version, rows, cols, flags, size) != (
-        MAGIC, 1, 8, 8, 0, PAYLOAD_SIZE
-    ):
+    magic, version, rows, cols, flags, _, _, size = HEADER.unpack_from(buffer)
+    if (magic, version, flags) != (MAGIC, 1, 0):
         raise ValueError("Unexpected frame header")
+    if (rows, cols) not in SUPPORTED_SHAPES or size != rows * cols * ZONE.itemsize:
+        raise ValueError("Invalid header dimensions or payload length")
+    return HEADER.size + size + CRC.size
+
+
+def decode_packet(packet: bytes) -> DepthFrame:
+    if len(packet) != packet_size(packet):
+        raise ValueError("Incorrect packet size")
+    _, _, rows, cols, _, seq, timestamp, _ = HEADER.unpack_from(packet)
 
     # Extract transmitted checksum
     expected = CRC.unpack_from(
-        packet, PACKET_SIZE - CRC.size
+        packet, len(packet) - CRC.size
     )[0]
 
     # Independently calculate checksum

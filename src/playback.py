@@ -7,13 +7,7 @@ import cv2
 import numpy as np
 
 from .recording import load_recording
-from .visualizer import (
-    render,
-    CELL,
-    HEADER_HEIGHT,
-    FOOTER_HEIGHT,
-    SIDE_PADDING,
-)
+from .visualizer import render
 
 
 # ==================================================
@@ -160,13 +154,7 @@ def playback(path):
         cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO,
     )
 
-    # Set initial window dimensions
-    cv2.resizeWindow(
-        WINDOW_NAME,
-        8 * CELL + 2 * SIDE_PADDING,
-        8 * CELL + HEADER_HEIGHT + FOOTER_HEIGHT
-        + PLAYBACK_HEADER + PLAYBACK_FOOTER,
-    )
+    initial_size_set = False
 
     # Position window near the upper-left corner
     cv2.moveWindow(
@@ -217,6 +205,9 @@ def playback(path):
             paused=paused,
         )
 
+        if not initial_size_set:
+            cv2.resizeWindow(WINDOW_NAME, image.shape[1], image.shape[0])
+            initial_size_set = True
         cv2.imshow(WINDOW_NAME, image)
 
         key = cv2.waitKey(10) & 0xFF

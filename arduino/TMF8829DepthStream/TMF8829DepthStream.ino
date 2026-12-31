@@ -8,6 +8,22 @@
 
 constexpr uint32_t I2C_HZ = 400000;
 
+// Switch back to 8 for the 8x8, 400 kHz baseline.
+constexpr int GRID_SIDE = 16;
+static_assert(GRID_SIDE == 8 || GRID_SIDE == 16, "Unsupported grid");
+constexpr size_t GRID_ZONES = GRID_SIDE * GRID_SIDE;
+static_assert(GRID_ZONES <= TMF8829_MAX_ZONES, "Sensor buffer too small");
+constexpr tmf8829_mode_t GRID_MODE =
+    GRID_SIDE == 16 ? TMF8829_MODE_16X16 : TMF8829_MODE_8X8;
+
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+#pragma message("Hermes transport: Hardware USB CDC/JTAG")
+#elif ARDUINO_USB_CDC_ON_BOOT
+#pragma message("Hermes transport: Native USB CDC")
+#else
+#pragma message("Hermes transport: UART0; check throughput before evaluation")
+#endif
+
 TMF8829 sensor;
 tmf8829_frame_t frame;
 
@@ -15,7 +31,7 @@ tmf8829_frame_t frame;
 // Binary protocol configuration
 // ==================================================
 
-constexpr size_t PAYLOAD_SIZE = 8 * 8 * 4;
+constexpr size_t PAYLOAD_SIZE = GRID_ZONES * 4;
 
 uint8_t packet[24 + PAYLOAD_SIZE + 4];
 
@@ -85,8 +101,8 @@ void encodeFrame(uint64_t timestamp) {
     // Encode measurements in row-major order
     size_t pos = 24;
 
-    for (int y = 0; y < 8; ++y) {
-        for (int x = 0; x < 8; ++x) {
+    for (int y = 0; y < GRID_SIDE; ++y) {
+        for (int x = 0; x < GRID_SIDE; ++x) {
 
             // Distance in quarter-millimetre units
             putLE(pos, 4u * frame.distanceMmAt(x, y), 2);
@@ -180,7 +196,7 @@ void setup() {
         haltStream("ERROR: firmware");
     }
 
-    if (sensor.setMeasurementMode(TMF8829_MODE_8X8)
+    if (sensor.setMeasurementMode(GRID_MODE)
         != TMF8829_OK) {
         haltStream("ERROR: mode");
     }
@@ -233,9 +249,9 @@ void loop() {
     uint64_t timestamp = esp_timer_get_time();
 
     // Reject unexpected frame dimensions
-    if (frame.rows != 8 ||
-        frame.cols != 8 ||
-        frame.zone_count != 64) {
+    if (frame.rows != GRID_SIDE ||
+        frame.cols != GRID_SIDE ||
+        frame.zone_count != GRID_ZONES) {
 
         haltStream("ERROR: dimensions");
     }

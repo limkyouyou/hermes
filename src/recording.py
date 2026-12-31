@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .protocol import DepthFrame
+from .protocol import DepthFrame, SUPPORTED_SHAPES
 
 
 # ==================================================
@@ -34,13 +34,17 @@ def _validate(data):
     if ids.ndim != 1 or ids.size == 0:
         raise ValueError("Expected at least one frame")
 
+    grid = data["distance_mm"].shape[1:]
+    if grid not in SUPPORTED_SHAPES:
+        raise ValueError("Unsupported distance_mm shape")
+
     for name, dtype in FIELDS.items():
 
         shape = (ids.size,) if name in (
             "frame_id",
             "timestamp_us",
             "host_ns",
-        ) else (ids.size, 8, 8)
+        ) else (ids.size, *grid)
 
         if data[name].shape != shape or data[name].dtype != dtype:
             raise ValueError(
@@ -92,7 +96,7 @@ def save_recording(path, frames, host_ns, metadata):
         ),
     }
 
-    # Stack individual 8x8 matrices into Nx8x8 arrays
+    # Require a single grid shape throughout each recording
     for name in ("distance_mm", "confidence", "valid"):
 
         data[name] = np.stack(
@@ -106,7 +110,7 @@ def save_recording(path, frames, host_ns, metadata):
     info = dict(
         metadata,
         format_version=VERSION,
-        resolution=[8, 8],
+        resolution=list(data["distance_mm"].shape[1:]),
         orientation="raw",
         host_clock="perf_counter_ns",
     )
@@ -157,7 +161,6 @@ def load_recording(path):
         if (
             not isinstance(info, dict)
             or info.get("format_version") != VERSION
-            or info.get("resolution") != [8, 8]
             or info.get("orientation") != "raw"
             or info.get("host_clock") != "perf_counter_ns"
         ):
@@ -173,6 +176,9 @@ def load_recording(path):
 
     # Validate after loading
     _validate(data)
+
+    if info.get("resolution") != list(data["distance_mm"].shape[1:]):
+        raise ValueError("Resolution metadata disagrees with frame arrays")
 
     # Reconstruct original DepthFrame objects
     frames = [

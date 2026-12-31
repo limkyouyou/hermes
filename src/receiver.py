@@ -6,7 +6,8 @@ import serial
 
 from .protocol import (
     MAGIC,
-    PACKET_SIZE,
+    HEADER,
+    packet_size,
     DepthFrame,
     decode_packet,
 )
@@ -74,12 +75,15 @@ class FrameReceiver:
             del self.buffer[:start]
 
             # Wait for a complete packet
-            if len(self.buffer) < PACKET_SIZE:
+            if len(self.buffer) < HEADER.size:
                 break
 
             try:
+                size = packet_size(self.buffer)
+                if len(self.buffer) < size:
+                    break
                 frame = decode_packet(
-                    bytes(self.buffer[:PACKET_SIZE])
+                    bytes(self.buffer[:size])
                 )
 
             except ValueError:
@@ -90,7 +94,7 @@ class FrameReceiver:
                 continue
 
             # Remove successfully decoded packet
-            del self.buffer[:PACKET_SIZE]
+            del self.buffer[:size]
 
             # Check frame sequence
             if self.last_id is not None:
