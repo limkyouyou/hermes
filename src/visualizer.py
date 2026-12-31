@@ -12,10 +12,11 @@ from .receiver import FrameReceiver, open_serial_port
 
 ROTATION = -1
 MAX_MM = 3000
-CELL = 80
+CELL = 48
 
 HEADER_HEIGHT = 110
-FOOTER_HEIGHT = 75
+FOOTER_HEIGHT = 60
+SIDE_PADDING = 48
 
 WINDOW_NAME = "Hermes Sensor Monitor"
 
@@ -116,7 +117,7 @@ def draw_cell_values(grid, values, pixels):
     rows, cols = values.shape
 
     font = cv2.FONT_HERSHEY_SIMPLEX
-    scale = 0.55
+    scale = 0.45
     thickness = 1
 
     for row in range(rows):
@@ -224,8 +225,8 @@ def render(frame, fps, mode=1):
         grid,
         HEADER_HEIGHT,
         FOOTER_HEIGHT,
-        0,
-        0,
+        SIDE_PADDING,
+        SIDE_PADDING,
         cv2.BORDER_CONSTANT,
         value=(0, 0, 0),
     )
@@ -293,7 +294,7 @@ def render(frame, fps, mode=1):
     draw_label(
         image,
         legend,
-        (12, image.shape[0] - 45),
+        (12, image.shape[0] - 35),
     )
 
     draw_label(
@@ -316,6 +317,25 @@ def main():
     rx = FrameReceiver()
 
     mode = 1
+
+    # Create a manually resizable window
+    cv2.namedWindow(
+        WINDOW_NAME,
+        cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO,
+    )
+
+    # Set initial window dimensions
+    cv2.resizeWindow(
+        WINDOW_NAME,
+        8 * CELL + 2 * SIDE_PADDING,
+        8 * CELL + HEADER_HEIGHT + FOOTER_HEIGHT,
+    )
+
+    cv2.moveWindow(
+        WINDOW_NAME,
+        50,
+        30,
+    )
 
     with open_serial_port("COM10") as port:
 
