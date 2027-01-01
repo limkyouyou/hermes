@@ -12,7 +12,7 @@ from .receiver import FrameReceiver, open_serial_port
 
 ROTATION = -1
 MAX_MM = 3000
-CELL_SIZES = {(8, 8): 48, (16, 16): 28}
+CELL_SIZES = {(8, 8): 48, (16, 16): 28, (32, 32): 16}
 
 HEADER_HEIGHT = 110
 FOOTER_HEIGHT = 60
@@ -46,10 +46,14 @@ def correct_orientation(frame):
 # Colour mapping
 # ==================================================
 
+def depth_limit(shape):
+    return 5000 if shape == (32, 32) else MAX_MM
+
+
 def depth_colours(depth, valid):
     """Convert distances into a fixed-scale depth heatmap."""
 
-    t = np.clip(depth / MAX_MM, 0, 1)
+    t = np.clip(depth / depth_limit(depth.shape), 0, 1)
 
     blue = np.maximum(2 * t - 1, 0)
     green = 1 - np.abs(2 * t - 1)
@@ -111,6 +115,32 @@ def draw_label(image, text, position, scale=0.55):
     )
 
 
+# Each octal digit encodes a three-pixel row. Double the row height
+# so four-digit mm readings remain legible in a 16-pixel cell.
+_SMALL_FONT = {
+    char: np.repeat(np.array([[int(row) & bit for bit in (4, 2, 1)]
+                              for row in rows], dtype=bool), 2, axis=0)
+    for char, rows in zip("0123456789-", (
+        "75557", "26227", "71747", "71717", "55711", "74717",
+        "74757", "71111", "75757", "75717", "00700",
+    ))
+}
+
+
+def draw_small_number(tile, text, colour):
+    # Split five-digit values across two lines.
+    if len(text) == 5:
+        tile[1:6, 6:9][_SMALL_FONT[text[0]][::2]] = colour
+        tile[1:6, 10:13][_SMALL_FONT[text[1]][::2]] = colour
+        for x, char in zip((2, 6, 10), text[2:]):
+            tile[9:14, x:x+3][_SMALL_FONT[char][::2]] = colour
+        return
+    x = (tile.shape[1] - (4 * len(text) - 1)) // 2
+    for char in text:
+        tile[3:13, x:x+3][_SMALL_FONT[char]] = colour
+        x += 4
+
+
 def draw_cell_values(grid, values, pixels):
     """Draw a centred numerical value inside every cell."""
 
@@ -127,16 +157,6 @@ def draw_cell_values(grid, values, pixels):
 
             text = str(values[row, col])
 
-            (width, height), _ = cv2.getTextSize(
-                text,
-                font,
-                scale,
-                thickness,
-            )
-
-            x = col * cell + (cell - width) // 2
-            y = row * cell + (cell + height) // 2
-
             # Select contrasting text colour
             b, g, r = pixels[row, col]
 
@@ -151,6 +171,21 @@ def draw_cell_values(grid, values, pixels):
                 if brightness > 140
                 else (255, 255, 255)
             )
+
+            if cell == 16:
+                tile = grid[row*cell:(row+1)*cell, col*cell:(col+1)*cell]
+                draw_small_number(tile, text, colour)
+                continue
+
+            (width, height), _ = cv2.getTextSize(
+                text,
+                font,
+                scale,
+                thickness,
+            )
+
+            x = col * cell + (cell - width) // 2
+            y = row * cell + (cell + height) // 2
 
             cv2.putText(
                 grid,
@@ -178,11 +213,12 @@ def render(frame, fps, mode=1):
     values = None
 
     # Select visualization mode
+    limit = depth_limit(depth.shape)
     if mode == 1:
         pixels = depth_colours(depth, valid)
         legend = (
-            f"Red 0    Yellow {MAX_MM // 2}    "
-            f"Blue {MAX_MM}+ mm    Grey invalid"
+            f"Red 0    Yellow {limit // 2}    "
+            f"Blue {limit}+ mm    Grey invalid"
         )
 
     elif mode == 2:
@@ -212,7 +248,7 @@ def render(frame, fps, mode=1):
         raise ValueError(f"Unknown display mode: {mode}")
 
     cell = CELL_SIZES[rows, cols]
-    padding = (CANVAS_WIDTH - cols * cell) // 2
+    padding = max(0, (CANVAS_WIDTH - cols * cell) // 2)
 
     # Preserve discrete sensor zones
     grid = cv2.resize(

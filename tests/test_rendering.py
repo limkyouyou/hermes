@@ -40,3 +40,17 @@ class RenderingTests(unittest.TestCase):
         changed = np.any(plain != numbers, axis=-1).reshape(16, 28, 16, 28)
         self.assertTrue(changed.any(axis=(1, 3)).all())
         self.assertFalse(changed[:, :, :, [0, -1]].any())
+
+    def test_grid_32(self):
+        frame = sample(32)
+        frame.valid[0, 0] = False
+        frame.distance_mm[31, 31] = 11000
+        for mode in range(1, 5):
+            image = render(frame, 8, mode)
+            self.assertEqual(image.shape, (682, 512, 3))
+            playback = render_playback(frame, 8, mode, 0, 2, 0, 1, True)
+            self.assertEqual(playback.shape, (768, 512, 3))
+        plain = render(frame, 8, 1)
+        np.testing.assert_array_equal(plain[111, 511], [110]*3)
+        diff = (render(frame, 8, 2) != plain)[110:622]
+        self.assertTrue(diff.reshape(32, 16, 32, 16, 3).any((1, 3, 4)).all())

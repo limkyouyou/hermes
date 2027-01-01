@@ -20,7 +20,7 @@ ZONE = np.dtype([
     ("valid", "u1"),
 ])
 
-SUPPORTED_SHAPES = ((8, 8), (16, 16))
+SUPPORTED_SHAPES = ((8, 8), (16, 16), (32, 32))
 
 # Legacy 8x8 sizes retained for callers that import these constants.
 PAYLOAD_SIZE = 8 * 8 * ZONE.itemsize

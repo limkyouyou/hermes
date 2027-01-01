@@ -1,3 +1,7 @@
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
 #include <Wire.h>
 #include <Protocentral_TMF8829.h>
 #include <esp_timer.h>
@@ -8,12 +12,13 @@
 
 constexpr uint32_t I2C_HZ = 400000;
 
-// Switch back to 8 for the 8x8, 400 kHz baseline.
-constexpr int GRID_SIDE = 16;
-static_assert(GRID_SIDE == 8 || GRID_SIDE == 16, "Unsupported grid");
+// Set to 16 or 8 to restore the lower-resolution modes.
+constexpr int GRID_SIDE = 32;
+static_assert(GRID_SIDE == 8 || GRID_SIDE == 16 || GRID_SIDE == 32, "Unsupported grid");
 constexpr size_t GRID_ZONES = GRID_SIDE * GRID_SIDE;
 static_assert(GRID_ZONES <= TMF8829_MAX_ZONES, "Sensor buffer too small");
 constexpr tmf8829_mode_t GRID_MODE =
+    GRID_SIDE == 32 ? TMF8829_MODE_32X32 :
     GRID_SIDE == 16 ? TMF8829_MODE_16X16 : TMF8829_MODE_8X8;
 
 #if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
@@ -36,6 +41,24 @@ constexpr size_t PAYLOAD_SIZE = GRID_ZONES * 4;
 uint8_t packet[24 + PAYLOAD_SIZE + 4];
 
 uint32_t sequence = 0;
+
+// Acquisition owns packet. FreeRTOS copies it into a one-item queue.
+// While USB is busy, keep only the latest pending frame. Sequence
+// numbers still count acquisitions so the host can observe drops.
+QueueHandle_t pendingFrame = nullptr;
+static uint8_t outgoing[sizeof(packet)];
+static volatile uint32_t shortWrites = 0;
+
+void sendFrames(void*) {
+    for (;;) {
+        if (xQueueReceive(pendingFrame, outgoing, portMAX_DELAY) == pdTRUE) {
+            // Never retry a stale suffix. The receiver can resync on HRMS.
+            if (Serial.write(outgoing, sizeof(outgoing)) != sizeof(outgoing)) {
+                ++shortWrites;
+            }
+        }
+    }
+}
 
 // ==================================================
 // Little-endian integer serialization
@@ -182,6 +205,9 @@ void setup() {
     Serial.begin(115200);
     delay(3000);
 
+    pendingFrame = xQueueCreate(1, sizeof(packet));
+    if (!pendingFrame) haltStream("ERROR: packet queue");
+
     if (!Wire.begin(D4, D5, I2C_HZ)) {
         haltStream("ERROR: I2C");
     }
@@ -228,6 +254,10 @@ void setup() {
     if (Wire.getClock() != I2C_HZ) {
         haltStream("ERROR: unexpected I2C clock");
     }
+    if (xTaskCreatePinnedToCore(sendFrames, "HermesUSB", 4096, nullptr, 1,
+                                nullptr, 0) != pdPASS) {
+        haltStream("ERROR: USB task");
+    }
 }
 
 // ==================================================
@@ -258,5 +288,5 @@ void loop() {
 
     encodeFrame(timestamp);
 
-    Serial.write(packet, sizeof(packet));
+    xQueueOverwrite(pendingFrame, packet);
 }

@@ -91,3 +91,34 @@ class ResolutionTests(unittest.TestCase):
                 save_recording(path, [decode_packet(packet(n)) for n in (8, 16)],
                                [0, 1], {})
             self.assertFalse(path.exists())
+
+
+class Grid32Tests(unittest.TestCase):
+    def test_every_split_32(self):
+        data = packet(32)
+        self.assertEqual(len(data), 4124)
+        for split in range(len(data)):
+            rx = FrameReceiver()
+            self.assertFalse(rx.feed(data[:split]))
+            frame, = rx.feed(data[split:])
+            self.assertEqual(frame.distance_mm[31, 31], 1255.75)
+            self.assertEqual(rx.rejected, 0)
+
+    def test_stream_32(self):
+        rx = FrameReceiver()
+        bad = bytearray(packet(32, 3))
+        bad[4100] ^= 1
+        frames = rx.feed(packet(8) + packet(32, 2) + bad + packet(16, 4))
+        self.assertEqual([f.distance_mm.shape[0] for f in frames], [8, 32, 16])
+        self.assertEqual((rx.rejected, rx.missing), (1, 1))
+
+    def test_record_32(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.npz"
+            frames = [decode_packet(packet(32, i)) for i in (1, 2)]
+            save_recording(path, frames, [0, 125000000], {"rotation_k": -1})
+            loaded, times, meta = load_recording(path)
+            self.assertEqual(meta["resolution"], [32, 32])
+            stats, grids = analyze(loaded, times, meta)
+            self.assertEqual(stats["zones_total"], 2048)
+            self.assertEqual(grids["Mean mm"][0, -1], 1000)
